@@ -325,7 +325,7 @@ Works without a DOM: pass any object with `width`, `height` and
 
 ```bash
 npm install
-npm run verify   # typecheck + 62 tests + ESM/CJS build + smoke test
+npm run verify   # typecheck + 63 tests + ESM/CJS build + smoke test
 ```
 
 Tests use the built-in `node:test` runner; the suite covers DPR 1, 1.25, 1.5 and

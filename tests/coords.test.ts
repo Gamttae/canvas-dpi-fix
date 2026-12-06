@@ -65,6 +65,31 @@ describe("clientToCanvas", () => {
     close(backing.scaleX, 1.2);
   });
 
+  it("maps fractional device pixel ratios exactly", () => {
+    const cases = [
+      { dpr: 1.25, cssWidth: 320, cssHeight: 200, backingWidth: 400, backingHeight: 250 },
+      { dpr: 1.5, cssWidth: 300, cssHeight: 150, backingWidth: 450, backingHeight: 225 },
+      { dpr: 2, cssWidth: 300, cssHeight: 150, backingWidth: 600, backingHeight: 300 },
+    ];
+
+    for (const entry of cases) {
+      const canvas = createFakeCanvas({
+        cssWidth: entry.cssWidth,
+        cssHeight: entry.cssHeight,
+        width: entry.backingWidth,
+        height: entry.backingHeight,
+      });
+      const css = clientToCanvas(canvas, entry.cssWidth / 2, entry.cssHeight / 2, { space: "css" });
+      const backing = clientToCanvas(canvas, entry.cssWidth / 2, entry.cssHeight / 2);
+
+      assert.equal(css.x, entry.cssWidth / 2, `css x at ${entry.dpr}x`);
+      assert.equal(css.y, entry.cssHeight / 2, `css y at ${entry.dpr}x`);
+      assert.equal(backing.x, entry.backingWidth / 2, `backing x at ${entry.dpr}x`);
+      assert.equal(backing.y, entry.backingHeight / 2, `backing y at ${entry.dpr}x`);
+      close(backing.scaleX, entry.cssWidth / entry.backingWidth);
+    }
+  });
+
   it("removes borders and padding before scaling", () => {
     const canvas = createFakeCanvas({
       cssWidth: 270,
