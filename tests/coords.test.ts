@@ -232,10 +232,35 @@ describe("canvasToClient", () => {
 });
 
 describe("round trips", () => {
-  const configs: FakeCanvasConfig[] = [
-    { width: 300, height: 150 },
-    { width: 600, height: 300, cssWidth: 300, cssHeight: 150 },
-    {
+  function assertRoundTrips(config: FakeCanvasConfig): void {
+    const canvas = createFakeCanvas(config);
+    const metrics = getCanvasMetrics(canvas);
+    const spaces: Array<CanvasMappingOptions["space"]> = ["css", "backing"];
+
+    for (const space of spaces) {
+      for (const clientX of [-25, 0, 13.37, metrics.contentClientWidth / 3, 299.5, 400]) {
+        for (const clientY of [-10, 0, 7.5, metrics.contentClientHeight / 2, 149.5]) {
+          const point = clientToCanvas(canvas, clientX, clientY, { space });
+          const back = canvasToClient(canvas, point.x, point.y, { space });
+          close(back.clientX, clientX, `x round trip failed (${space}): ${clientX}`);
+          close(back.clientY, clientY, `y round trip failed (${space}): ${clientY}`);
+        }
+      }
+    }
+  }
+
+  // One explicit test per configuration, so the static block count and the
+  // runtime test count are the same number.
+  it("survives client -> canvas -> client on a 1x canvas", () => {
+    assertRoundTrips({ width: 300, height: 150 });
+  });
+
+  it("survives client -> canvas -> client on a 2x canvas", () => {
+    assertRoundTrips({ width: 600, height: 300, cssWidth: 300, cssHeight: 150 });
+  });
+
+  it("survives client -> canvas -> client with a CSS scale", () => {
+    assertRoundTrips({
       cssWidth: 320,
       cssHeight: 180,
       width: 400,
@@ -244,8 +269,11 @@ describe("round trips", () => {
       top: 50,
       scaleX: 1.5,
       scaleY: 1.5,
-    },
-    {
+    });
+  });
+
+  it("survives client -> canvas -> client with padding and borders", () => {
+    assertRoundTrips({
       cssWidth: 270,
       cssHeight: 120,
       width: 540,
@@ -256,8 +284,11 @@ describe("round trips", () => {
       top: 200,
       scaleX: 0.8,
       scaleY: 0.8,
-    },
-    {
+    });
+  });
+
+  it("survives client -> canvas -> client with object-fit: contain", () => {
+    assertRoundTrips({
       cssWidth: 300,
       cssHeight: 150,
       width: 400,
@@ -266,35 +297,19 @@ describe("round trips", () => {
       objectPosition: "0% 100%",
       scaleX: 2,
       scaleY: 2,
-    },
-    {
+    });
+  });
+
+  it("survives client -> canvas -> client with object-fit: cover", () => {
+    assertRoundTrips({
       cssWidth: 300,
       cssHeight: 150,
       width: 256,
       height: 144,
       objectFit: "cover",
       objectPosition: "30% 70%",
-    },
-  ];
-
-  for (const [index, config] of configs.entries()) {
-    it(`survives client -> canvas -> client in configuration ${index}`, () => {
-      const canvas = createFakeCanvas(config);
-      const metrics = getCanvasMetrics(canvas);
-      const spaces: Array<CanvasMappingOptions["space"]> = ["css", "backing"];
-
-      for (const space of spaces) {
-        for (const clientX of [-25, 0, 13.37, metrics.contentClientWidth / 3, 299.5, 400]) {
-          for (const clientY of [-10, 0, 7.5, metrics.contentClientHeight / 2, 149.5]) {
-            const point = clientToCanvas(canvas, clientX, clientY, { space });
-            const back = canvasToClient(canvas, point.x, point.y, { space });
-            close(back.clientX, clientX, `x round trip failed (${space}): ${clientX}`);
-            close(back.clientY, clientY, `y round trip failed (${space}): ${clientY}`);
-          }
-        }
-      }
     });
-  }
+  });
 
   it("keeps the scale consistent with the distance between two points", () => {
     const canvas = createFakeCanvas({ width: 600, height: 300, cssWidth: 300, cssHeight: 150 });
