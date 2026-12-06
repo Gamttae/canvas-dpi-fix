@@ -7,8 +7,28 @@ Zero dependencies. TypeScript types, ESM and CommonJS builds, no DOM assumed
 until you call a function.
 
 ```bash
-npm install canvas-dpi-fix
+# Not published on npm yet — install straight from the repository.
+npm install github:Gamttae/canvas-dpi-fix
 ```
+
+The package has no runtime dependencies. Until a release lands on npm, the
+`github:` spec is also what `package.json` dependencies should use (`"canvas-dpi-fix":
+"github:Gamttae/canvas-dpi-fix#v0.1.1"` pins the tag).
+
+---
+
+## Scope: mapping first, DPI second
+
+The name is about the DPI problem, but the part that is hard — and the part most of
+the API is about — is **pointer coordinates**: `clientToCanvas` / `canvasToClient`
+turn pointer positions into canvas pixels through CSS transforms, borders, padding,
+`object-fit` placement and fractional device pixel ratios, and back again. The DPI
+half is the backing store: `fixDpi()` / `attachCanvasDpiObserver()` keep
+`canvas.width` / `canvas.height` matched to the element and the display so the same
+drawing stays sharp.
+
+Use `fixDpi` when you draw in CSS pixels; use `clientToCanvas` when you need the
+exact pixel a pointer is over.
 
 ---
 
@@ -45,6 +65,24 @@ moves to a different monitor.
 ---
 
 ## Quick start
+
+The shortest setup — crisp backing store, context scaled to CSS pixels, redraw on
+resize, zoom and monitor changes:
+
+```ts
+import { fixDpi } from "canvas-dpi-fix";
+
+const canvas = document.querySelector("canvas")!;
+const ctx = canvas.getContext("2d")!;
+const detach = fixDpi(canvas, {
+  render: ({ cssWidth, cssHeight, dpr }) => {
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    ctx.fillText(`sharp at ${dpr}x`, 16, 32); // CSS pixels, not device pixels
+  },
+});
+```
+
+For full control — observer, pointer binding and drawing kept separate:
 
 ```ts
 import { attachCanvasDpiObserver, bindCanvasPointer } from "canvas-dpi-fix";
@@ -123,6 +161,31 @@ tooltip.style.transform = `translate(${clientX}px, ${clientY}px)`;
 ```
 
 Returns `{ clientX, clientY, inside }`.
+
+### `fixDpi(canvas, options?): () => void`
+
+The one-line HiDPI setup: sizes the backing store, scales the 2D context so you
+draw in CSS pixels, and calls `render` after every change.
+
+```ts
+const detach = fixDpi(canvas, {
+  render: ({ cssWidth, cssHeight }) => {
+    drawScene(ctx, cssWidth, cssHeight);
+  },
+});
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `context` | `canvas.getContext("2d")` | Context to scale. Pass `null` when a renderer (WebGL, a framework) owns drawing; the backing store is still resized. |
+| `render` | — | Called with the state and the context after the size and transform are in place. Draw the whole frame here. |
+| `autoResize`, `devicePixelRatio`, `minDpr`, `maxDpr`, `onError` | as `attachCanvasDpiObserver` | Forwarded to the observer. |
+
+Inside `render` the coordinate system is **CSS pixels of the canvas**: the
+context transform is already `scale(dpr, dpr)` and re-applied whenever the
+backing store is reassigned (assigning `width` resets it). That is the same space
+`clientToCanvas(..., { space: "css" })` returns, so a pointer position and a
+`fillRect` line up. `fixDpi` returns the observer's `detach()`.
 
 ### `attachCanvasDpiObserver(canvas, onResize, options?): () => void`
 
@@ -276,6 +339,22 @@ attachCanvasDpiObserver(canvas, ({ dpr, width, height, reason }) => {
 
 ---
 
+## Demo
+
+`demo/index.html` shows the same drawing twice — a canvas left at half the CSS
+size (soft) and the same canvas under `fixDpi` (crisp) — plus a live readout of
+`clientToCanvas` in both the CSS and backing spaces as the pointer moves.
+
+```bash
+npm install
+npm run build          # the demo imports the built ESM bundle
+python3 -m http.server # then open http://localhost:8000/demo/
+```
+
+No bundler, no framework, no CDN: one HTML file and a static server.
+
+---
+
 ## How the mapping is derived
 
 1. `getBoundingClientRect()` gives the border box **after** CSS transforms.
@@ -297,9 +376,9 @@ configurations, both spaces, thirty points each).
 ## Caveats
 
 - **Rotation and 3D transforms are not supported.** A `rotate()`, `skew()` or
-  `matrix3d()` makes the client rect no longer proportional to the content box.
-  Translation, uniform and non-uniform scaling (including ancestors and browser
-  zoom) are fine.
+  `matrix3d()` makes the client rect no longer proportional to the content box, so
+  the scale cannot be recovered from a rect. Translation, uniform and non-uniform
+  scaling (including ancestors and browser zoom) are fine.
 - **The observer needs an explicit CSS size.** A canvas laid out from its own
   `width`/`height` attributes cannot have a backing store different from its
   layout size; resizing would feed back into layout. The observer detects that
@@ -307,7 +386,9 @@ configurations, both spaces, thirty points each).
   `width: 100%` / `height: 100%` or a fixed CSS box.
 - **`object-position` supports the one- and two-value forms** with keywords,
   percentages and pixel lengths. The four-value `<edge> <length>` form and
-  `calc()` fall back to centering.
+  `calc()` **fall back to centering without an error** — the returned point is
+  then wrong for that placement. If a layout uses them, measure the offset
+  yourself and pass it as `objectPosition` (for example `"50% 0"`).
 - **Fractional DPI without `matchMedia` support**: if the `(resolution: …dppx)`
   query does not match (a few engines report ratios like 1.100000023841858), the
   observer still re-checks the ratio on every window resize, which covers zoom.
@@ -328,13 +409,13 @@ sources directly (no transpile step).
 
 ```bash
 npm install
-npm run verify   # typecheck + 63 tests + ESM/CJS build + smoke test
+npm run verify   # typecheck + 70 tests + ESM/CJS build + smoke test
 ```
 
 Tests use the built-in `node:test` runner; the suite covers DPR 1, 1.25, 1.5 and
 2.0, CSS transforms, borders and padding, every `object-fit` mode, round trips,
-out-of-bounds points, observer de-duplication and teardown, and pointer/touch
-normalisation.
+out-of-bounds points, observer de-duplication and teardown, `fixDpi` sizing and
+teardown, and pointer/touch normalisation.
 
 ## License
 

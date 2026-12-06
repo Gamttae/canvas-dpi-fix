@@ -16,6 +16,7 @@ const expected = new Set([
   "canvasToClient",
   "clientToCanvas",
   "createCanvasMapper",
+  "fixDpi",
   "getCanvasMetrics",
   "mapCanvasToClient",
   "mapClientToCanvas",
@@ -38,20 +39,23 @@ for (const [label, mod] of [
   );
 }
 
-const fakeCanvas = {
-  width: 600,
-  height: 300,
-  getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 150 }),
-  offsetWidth: 300,
-  offsetHeight: 150,
-  clientWidth: 300,
-  clientHeight: 150,
-};
+function makeFakeCanvas() {
+  return {
+    width: 600,
+    height: 300,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 150 }),
+    offsetWidth: 300,
+    offsetHeight: 150,
+    clientWidth: 300,
+    clientHeight: 150,
+  };
+}
 
 for (const [label, mod] of [
   ["esm", esm],
   ["cjs", cjs],
 ]) {
+  const fakeCanvas = makeFakeCanvas();
   const point = mod.clientToCanvas(fakeCanvas, 150, 75);
   assert.deepEqual(
     { x: point.x, y: point.y, inside: point.inside },
@@ -64,6 +68,11 @@ for (const [label, mod] of [
     { clientX: 150, clientY: 75 },
     `${label} inverse mapping is wrong`,
   );
+
+  const detach = mod.fixDpi(fakeCanvas, { context: null });
+  assert.equal(typeof detach, "function", `${label} fixDpi should return detach()`);
+  assert.equal(fakeCanvas.width, 300, `${label} fixDpi should size the backing store`);
+  detach();
 }
 
 console.log("smoke: esm + cjs entry points OK");

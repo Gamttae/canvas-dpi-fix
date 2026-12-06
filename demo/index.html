@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>canvas-dpi-fix — blurry vs crisp, and live pointer mapping</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0f1a;
+        --panel: #111a2b;
+        --line: #24334d;
+        --text: #e8eefb;
+        --muted: #93a6c4;
+        --accent: #62d0ff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 40px 24px 56px;
+        background: radial-gradient(1100px 600px at 20% -10%, #16233a 0%, var(--bg) 60%);
+        color: var(--text);
+        font:
+          15px/1.55 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+
+      main {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        letter-spacing: -0.01em;
+      }
+
+      p.lede {
+        margin: 0 0 28px;
+        max-width: 72ch;
+        color: var(--muted);
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.92em;
+        color: var(--accent);
+      }
+
+      .grid {
+        display: grid;
+        gap: 20px;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      }
+
+      figure {
+        margin: 0;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+      }
+
+      figcaption {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 0 12px;
+        font-weight: 600;
+      }
+
+      figcaption span {
+        font-weight: 400;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 240px;
+        border-radius: 8px;
+        background: #0b1220;
+      }
+
+      .readout {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 6px 18px;
+        margin: 18px 0 0;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+      }
+
+      .readout dt {
+        color: var(--muted);
+      }
+
+      .readout dd {
+        margin: 0;
+        color: var(--text);
+      }
+
+      .hint {
+        margin: 14px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .error {
+        margin: 0 0 24px;
+        padding: 14px 16px;
+        border: 1px solid #7a3b3b;
+        border-radius: 10px;
+        background: #2a1414;
+        color: #ffd8d8;
+      }
+
+      .error code {
+        color: #ffb3b3;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>canvas-dpi-fix — the same drawing, two backing stores</h1>
+      <p class="lede">
+        Left: a canvas whose <code>width</code>/<code>height</code> stay at half its CSS size, the
+        usual cause of soft canvas text on a 2× display. Right: the same drawing after
+        <code>fixDpi()</code> sized the backing store for the display and scaled the context, so
+        drawing still happens in CSS pixels. Move the pointer over the right canvas to see
+        <code>clientToCanvas</code> map viewport coordinates into both canvas spaces.
+      </p>
+
+      <div id="load-error" class="error" hidden>
+        The library did not load. Build it first (<code>npm install &amp;&amp; npm run build</code>)
+        and serve the repository over HTTP, then open <code>/demo/</code>.
+      </div>
+
+      <div class="grid">
+        <figure>
+          <figcaption>Naive sizing <span>backing store at CSS size / 2</span></figcaption>
+          <canvas id="blurry" width="240" height="120" aria-label="Blurry canvas example"></canvas>
+        </figure>
+        <figure>
+          <figcaption>fixDpi() <span>backing store at CSS size × devicePixelRatio</span></figcaption>
+          <canvas id="crisp" aria-label="Crisp HiDPI canvas example"></canvas>
+        </figure>
+      </div>
+
+      <dl class="readout" aria-live="polite">
+        <dt>display</dt>
+        <dd id="out-display">—</dd>
+        <dt>pointer (client)</dt>
+        <dd id="out-client">move the pointer over the right canvas</dd>
+        <dt>pointer (css)</dt>
+        <dd id="out-css">—</dd>
+        <dt>pointer (backing)</dt>
+        <dd id="out-backing">—</dd>
+        <dt>inside bitmap</dt>
+        <dd id="out-inside">—</dd>
+      </dl>
+
+      <p class="hint">
+        Rotation, skew and 3D transforms are out of scope — the client rect stops being
+        proportional to the content box. <code>object-position</code> supports the one- and
+        two-value forms; the four-value form and <code>calc()</code> fall back to centering.
+      </p>
+    </main>
+
+    <script type="module">
+      let api;
+      try {
+        api = await import("../dist/esm/index.js");
+      } catch (error) {
+        document.getElementById("load-error").hidden = false;
+        console.error("canvas-dpi-fix demo: could not load ../dist/esm/index.js", error);
+        throw error;
+      }
+
+      const { fixDpi, clientToCanvas } = api;
+
+      const crispCanvas = document.getElementById("crisp");
+      const blurryCanvas = document.getElementById("blurry");
+      const outDisplay = document.getElementById("out-display");
+      const outClient = document.getElementById("out-client");
+      const outCss = document.getElementById("out-css");
+      const outBacking = document.getElementById("out-backing");
+      const outInside = document.getElementById("out-inside");
+
+      /** One scene in CSS-pixel coordinates, shared by both canvases. */
+      function drawScene(ctx, width, height, dpr) {
+        const gradient = ctx.createLinearGradient(0, 0, width, height);
+        gradient.addColorStop(0, "#0b1220");
+        gradient.addColorStop(1, "#1b2b49");
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.strokeStyle = "rgba(98, 208, 255, 0.18)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 40.5; x < width; x += 40) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+        }
+        for (let y = 40.5; y < height; y += 40) {
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = "#62d0ff";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(width * 0.72, height * 0.58, Math.min(width, height) * 0.24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(width * 0.18, height * 0.78);
+        ctx.lineTo(width * 0.82, height * 0.24);
+        ctx.stroke();
+
+        ctx.fillStyle = "#e8eefb";
+        ctx.font = "600 15px system-ui, -apple-system, Segoe UI, sans-serif";
+        ctx.fillText(`backing store: ${Math.round(width * dpr)} × ${Math.round(height * dpr)} px`, 18, 30);
+
+        ctx.fillStyle = "#93a6c4";
+        ctx.font = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText("1px lines and small text show the difference", 18, height - 20);
+      }
+
+      // --- Crisp: fixDpi keeps the backing store matched and draws in CSS px.
+
+      const crispCtx = crispCanvas.getContext("2d");
+      let crispState = null;
+      let marker = null;
+
+      function paintCrisp() {
+        if (!crispState || !crispCtx) return;
+        const { cssWidth, cssHeight, dpr } = crispState;
+        drawScene(crispCtx, cssWidth, cssHeight, dpr);
+
+        if (marker) {
+          crispCtx.strokeStyle = "#ffd166";
+          crispCtx.lineWidth = 1;
+          crispCtx.beginPath();
+          crispCtx.moveTo(marker.x - 12, marker.y);
+          crispCtx.lineTo(marker.x + 12, marker.y);
+          crispCtx.moveTo(marker.x, marker.y - 12);
+          crispCtx.lineTo(marker.x, marker.y + 12);
+          crispCtx.stroke();
+          crispCtx.fillStyle = "#ffd166";
+          crispCtx.beginPath();
+          crispCtx.arc(marker.x, marker.y, 3, 0, Math.PI * 2);
+          crispCtx.fill();
+        }
+      }
+
+      const detachDpi = fixDpi(crispCanvas, {
+        render: (state) => {
+          crispState = state;
+          outDisplay.textContent =
+            `devicePixelRatio ${state.dpr} · canvas ${state.width} × ${state.height} px`;
+          paintCrisp();
+        },
+      });
+
+      // --- Blurry: the backing store is deliberately half the CSS size.
+
+      const blurryCtx = blurryCanvas.getContext("2d");
+
+      function paintBlurry() {
+        const box = blurryCanvas.getBoundingClientRect();
+        if (!box.width || !box.height || !blurryCtx) return;
+        const scale = 0.5;
+        const width = Math.max(1, Math.round(box.width * scale));
+        const height = Math.max(1, Math.round(box.height * scale));
+        if (blurryCanvas.width !== width) blurryCanvas.width = width;
+        if (blurryCanvas.height !== height) blurryCanvas.height = height;
+
+        blurryCtx.setTransform(1, 0, 0, 1, 0, 0);
+        blurryCtx.scale(width / box.width, height / box.height);
+        drawScene(blurryCtx, box.width, box.height, scale);
+      }
+
+      paintBlurry();
+      addEventListener("resize", paintBlurry);
+
+      // --- Live pointer readout through clientToCanvas.
+
+      crispCanvas.addEventListener("pointermove", (event) => {
+        const css = clientToCanvas(crispCanvas, event.clientX, event.clientY, { space: "css" });
+        const backing = clientToCanvas(crispCanvas, event.clientX, event.clientY, {
+          space: "backing",
+        });
+
+        outDisplay.textContent = `devicePixelRatio ${crispState ? crispState.dpr : "?"} · canvas ${
+          crispCanvas.width
+        } × ${crispCanvas.height} px`;
+        outClient.textContent = `${event.clientX.toFixed(1)}, ${event.clientY.toFixed(1)}`;
+        outCss.textContent = `${css.x.toFixed(1)}, ${css.y.toFixed(1)} (scale ${css.scaleX.toFixed(
+          2,
+        )})`;
+        outBacking.textContent = `${backing.x.toFixed(1)}, ${backing.y.toFixed(1)}`;
+        outInside.textContent = css.inside ? "yes" : "no (outside the drawn bitmap)";
+
+        marker = css.inside ? { x: css.x, y: css.y } : null;
+        paintCrisp();
+      });
+
+      crispCanvas.addEventListener("pointerleave", () => {
+        marker = null;
+        paintCrisp();
+      });
+
+      addEventListener("pagehide", () => detachDpi(), { once: true });
+    </script>
+  </body>
+</html>

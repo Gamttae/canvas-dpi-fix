@@ -1,6 +1,6 @@
 {
   "name": "canvas-dpi-fix",
-  "version": "1.0.0",
+  "version": "0.1.1",
   "description": "Zero-dependency pointer coordinates and DPI-aware backing stores for HTML5 Canvas / WebGL on scaled displays, CSS transforms and object-fit.",
   "keywords": [
     "canvas",
@@ -40,6 +40,7 @@
   "files": [
     "dist",
     "src",
+    "demo",
     "README.md",
     "LICENSE"
   ],

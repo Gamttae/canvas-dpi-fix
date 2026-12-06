@@ -26,6 +26,9 @@ export type {
   CanvasDpiState,
 } from "./observer.ts";
 
+export { fixDpi } from "./fix.ts";
+export type { CanvasContext2DLike, CanvasWithContextLike, FixDpiOptions } from "./fix.ts";
+
 export { bindCanvasPointer } from "./pointer.ts";
 export type {
   CanvasPointerEvent,
