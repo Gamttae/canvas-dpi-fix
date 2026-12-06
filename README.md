@@ -323,6 +323,9 @@ Works without a DOM: pass any object with `width`, `height` and
 
 ## Development
 
+Node 22.18+ is required for the test runner, which executes the TypeScript
+sources directly (no transpile step).
+
 ```bash
 npm install
 npm run verify   # typecheck + 63 tests + ESM/CJS build + smoke test
